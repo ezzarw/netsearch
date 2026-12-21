@@ -262,8 +262,14 @@ def _gql(op: str, variables: dict[str, Any], retry: bool = True) -> Any:
     except Exception as exc:
         raise XError(f"X request error ({type(exc).__name__}): {exc}") from exc
 
-    if isinstance(data, dict) and data.get("errors") and not data.get("data"):
-        raise XError(f"X API error: {json.dumps(data['errors'], ensure_ascii=False)[:240]}")
+    if isinstance(data, dict) and data.get("errors"):
+        errs = data["errors"]
+        if any(isinstance(e, dict) and e.get("code") == 326 for e in errs):
+            raise XError(
+                "X account challenge required (code 326): open https://x.com/account/access in your browser to unlock, then retry."
+            )
+        if not data.get("data"):
+            raise XError(f"X API error: {json.dumps(errs, ensure_ascii=False)[:240]}")
     cache_set(ckey, data)
     return data
 
@@ -647,7 +653,13 @@ def get_trends(woeid: int = 1) -> dict[str, Any]:
         raise XError("Trends require X cookies. Run: netsearch.py auth x")
     url = f"https://api.x.com/1.1/trends/place.json?id={int(woeid)}"
     _throttle()
-    data = json.loads(_http_get(url, _auth_headers(jar)))
+    try:
+        data = json.loads(_http_get(url, _auth_headers(jar)))
+    except urllib.error.HTTPError as exc:
+        body = exc.read(200).decode("utf-8", "replace")
+        raise XError(f"X trends HTTP {exc.code}: {body[:160]}") from exc
+    except Exception as exc:
+        raise XError(f"X trends failed ({type(exc).__name__}): {exc}") from exc
     trends = (data[0].get("trends") or []) if isinstance(data, list) and data else []
     items = [{"name": t.get("name"), "volume": t.get("tweet_volume")} for t in trends]
     return {"source": "x_v11", "woeid": int(woeid), "count": len(items), "trends": items}
