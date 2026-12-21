@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.env
+*.env
+cookies*
+*cookie*.json
+endpoints_cache.json
+graphql_endpoints.json
+cache/
+.pytest_cache/
+.DS_Store
+Thumbs.db

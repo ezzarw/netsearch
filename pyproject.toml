@@ -1,0 +1,26 @@
+[project]
+name = "netsearch-skill"
+version = "1.0.0"
+description = "Portable, strictly read-only social & web deep-research CLI skill for X, Threads, and Reddit."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+x = [
+  "beautifulsoup4>=4.12",
+  "xclienttransaction>=1.0.0",
+]
+threads = [
+  "beautifulsoup4>=4.12",
+  "playwright>=1.40",
+]
+all = [
+  "beautifulsoup4>=4.12",
+  "xclienttransaction>=1.0.0",
+  "playwright>=1.40",
+]
+
+[project.scripts]
+netsearch = "netsearch:main"
