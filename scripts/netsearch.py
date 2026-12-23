@@ -39,6 +39,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         "platform": sys.platform,
         "capabilities": {
             "reddit_keyless": True,
+            "reddit_live_cookie": reddit_client.has_live_cookie(),
             "x_public_read": True,
             "x_graphql_search": bool(x_jar) and x_deps,
             "x_cookies_present": bool(x_jar),
@@ -49,6 +50,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         "env_files": {
             "x": {"path": str(x_client.env_path()), "exists": x_client.env_path().exists()},
             "threads": {"path": str(threads_client.env_path()), "exists": threads_client.env_path().exists()},
+            "reddit": {"path": str(reddit_client.env_path()), "exists": reddit_client.env_path().exists()},
         },
     }
     if args.json:
@@ -59,7 +61,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(f"skill_dir  : {info['skill_dir']}")
         print(f"config_dir : {info['config_dir']}")
         print(f"python     : {info['python']} ({info['platform']})")
-        print(f"reddit     : OK (keyless Arctic Shift, stdlib only)")
+        r_mode = "live cookie + Arctic Shift fallback" if c["reddit_live_cookie"] else "keyless Arctic Shift (stdlib only)"
+        print(f"reddit     : OK ({r_mode})")
         print(f"x public   : OK (tweet/thread/replies/timeline, stdlib only)")
         print(f"x search   : {'OK' if c['x_graphql_search'] else 'MISSING'} (deps={c['x_deps_installed']}, cookies={c['x_cookies_present']})")
         print(f"threads    : {'OK' if c['threads_crawler'] else 'MISSING'} (deps={c['threads_crawler']}, cookies={c['threads_cookie_present']})")
@@ -140,6 +143,26 @@ def _cmd_auth(args: argparse.Namespace) -> int:
             return 2
         out = config.write_secret_file(threads_client.env_path(), f'THREADS_SESSION_COOKIE="{cookie_str}"\n')
         print(f"Saved Threads cookies to {out} (mode 600).")
+        return 0
+
+    if args.platform == "reddit":
+        if args.from_json:
+            raw = Path(args.from_json).expanduser().read_text(encoding="utf-8")
+            items = json.loads(raw)
+            wanted = {"reddit_session", "token_v2", "csrf_token", "loid", "edgebucket", "csv", "pc", "session_tracker"}
+            parts = [
+                f"{i['name']}={i['value']}"
+                for i in items
+                if isinstance(i, dict) and i.get("name") in wanted and i.get("value") is not None
+            ]
+            cookie_str = "; ".join(parts)
+        else:
+            cookie_str = getpass.getpass("REDDIT_SESSION_COOKIE header string: ").strip()
+        if "reddit_session=" not in cookie_str and "token_v2=" not in cookie_str:
+            print("Error: cookie string must include reddit_session=... or token_v2=...", file=sys.stderr)
+            return 2
+        out = config.write_secret_file(reddit_client.env_path(), f'REDDIT_SESSION_COOKIE="{cookie_str}"\n')
+        print(f"Saved Reddit cookies to {out} (mode 600).")
         return 0
     return 2
 
@@ -235,35 +258,35 @@ def _cmd_threads(args: argparse.Namespace) -> int:
 def _cmd_reddit(args: argparse.Namespace) -> int:
     sub = args.action
     if sub == "search":
-        data = reddit_client.search_posts(args.query, args.subreddit, args.limit, args.time, args.after)
+        data = reddit_client.search_posts(args.query, args.subreddit, args.limit, args.time, args.sort, args.after)
         config.emit(data, args.json, reddit_client.format_posts_text(data))
     elif sub == "browse":
-        data = reddit_client.browse_subreddit(args.subreddit, args.limit, args.after)
+        data = reddit_client.browse_subreddit(args.subreddit, args.limit, args.sort, args.time, args.after)
         config.emit(data, args.json, reddit_client.format_posts_text(data))
     elif sub == "subreddits":
         data = reddit_client.search_subreddits(args.prefix, args.limit)
-        lines = [f"### Subreddits matching prefix {data['prefix']!r} ({data['count']})"]
+        lines = [f"### Subreddits ({data['source']}) matching {data['prefix']!r} ({data['count']})"]
         for s in data["items"]:
             lines.append(f"- r/{s['name']} ({s.get('subscribers')} subs): {s.get('description')}")
         config.emit(data, args.json, "\n".join(lines))
     elif sub == "subreddit":
         data = reddit_client.get_subreddit(args.subreddit)
-        txt = f"### r/{data.get('name')} — {data.get('title')}\nsubscribers={data.get('subscribers')}\n{data.get('description')}"
+        txt = f"### r/{data.get('name')} ({data.get('source')}) — {data.get('title')}\nsubscribers={data.get('subscribers')}\n{data.get('description')}"
         config.emit(data, args.json, txt)
     elif sub == "rules":
         data = reddit_client.get_rules(args.subreddit)
-        lines = [f"### Rules r/{data['subreddit']}"] + [f"- {r['name']}: {r['description']}" for r in data["rules"]]
+        lines = [f"### Rules r/{data['subreddit']} ({data.get('source')})"] + [f"- {r['name']}: {r['description']}" for r in data["rules"]]
         config.emit(data, args.json, "\n".join(lines))
     elif sub == "post":
         data = reddit_client.get_post(args.ref)
-        config.emit(data, args.json, reddit_client.format_posts_text({"source": "arctic_shift", "count": 1, "items": [data]}))
+        config.emit(data, args.json, reddit_client.format_posts_text({"source": data.get("source"), "count": 1, "items": [data]}))
     elif sub == "comments":
-        data = reddit_client.get_comments(args.ref, args.limit)
+        data = reddit_client.get_comments(args.ref, args.limit, args.sort)
         config.emit(data, args.json, reddit_client.format_comments_text(data))
     elif sub == "more":
         ids = [i.strip() for i in args.ids.split(",") if i.strip()]
-        data = reddit_client.get_more_comments(ids)
-        lines = [f"### Expanded Reddit Comments ({data['count']})"] + [
+        data = reddit_client.get_more_comments(ids, args.post)
+        lines = [f"### Expanded Reddit Comments ({data.get('source')}, {data['count']})"] + [
             f"- u/{c.get('author')} ({c.get('id')}, score={c.get('score')}): {config.clean_text(c.get('body'), 500)}"
             for c in data["items"]
         ]
@@ -271,7 +294,7 @@ def _cmd_reddit(args: argparse.Namespace) -> int:
     elif sub == "user":
         data = reddit_client.get_user(args.username)
         txt = (
-            f"### u/{data.get('username')}\n"
+            f"### u/{data.get('username')} ({data.get('source')})\n"
             f"karma={data.get('total_karma')} (post={data.get('post_karma')}, comment={data.get('comment_karma')})\n"
             f"{data.get('url')}"
         )
@@ -309,7 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.set_defaults(func=_cmd_setup)
 
     p_auth = sub.add_parser("auth", help="Interactively save cookies to config dir (chmod 600)")
-    p_auth.add_argument("platform", choices=["x", "threads"])
+    p_auth.add_argument("platform", choices=["x", "threads", "reddit"])
     p_auth.add_argument("--from-json", help="Import cookies from browser Cookie-Editor JSON export")
     p_auth.set_defaults(func=_cmd_auth)
 
@@ -351,18 +374,21 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=_cmd_threads)
 
     # Reddit
-    p_r = sub.add_parser("reddit", help="Read-only Reddit commands (keyless Arctic Shift)")
+    p_r = sub.add_parser("reddit", help="Read-only Reddit commands (live cookie + keyless Arctic Shift fallback)")
     rs = p_r.add_subparsers(dest="action", required=True)
     sp = rs.add_parser("search", parents=[common])
     sp.add_argument("query")
-    sp.add_argument("-s", "--subreddit", required=True)
+    sp.add_argument("-s", "--subreddit", default="", help="Optional with cookie; required in keyless Arctic Shift mode")
     sp.add_argument("--limit", type=int, default=15)
+    sp.add_argument("--sort", choices=["relevance", "hot", "top", "new", "comments"], default="relevance")
     sp.add_argument("--time", choices=["hour", "day", "week", "month", "year", "all"], default="all")
     sp.add_argument("--after", default="")
     sp.set_defaults(func=_cmd_reddit)
     sp = rs.add_parser("browse", parents=[common])
     sp.add_argument("subreddit")
     sp.add_argument("--limit", type=int, default=15)
+    sp.add_argument("--sort", choices=["hot", "new", "top", "rising", "controversial"], default="hot")
+    sp.add_argument("--time", choices=["hour", "day", "week", "month", "year", "all"], default="week")
     sp.add_argument("--after", default="")
     sp.set_defaults(func=_cmd_reddit)
     sp = rs.add_parser("subreddits", parents=[common])
@@ -381,9 +407,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = rs.add_parser("comments", parents=[common])
     sp.add_argument("ref")
     sp.add_argument("--limit", type=int, default=100)
+    sp.add_argument("--sort", choices=["best", "top", "new", "controversial", "old", "qa"], default="best")
     sp.set_defaults(func=_cmd_reddit)
     sp = rs.add_parser("more", parents=[common])
     sp.add_argument("ids", help="Comma-separated comment IDs")
+    sp.add_argument("--post", default="", help="Parent post ID/URL for live Reddit morechildren")
     sp.set_defaults(func=_cmd_reddit)
     sp = rs.add_parser("user", parents=[common])
     sp.add_argument("username")

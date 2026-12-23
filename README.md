@@ -50,10 +50,12 @@ Cookies are stored outside the repo in your OS config dir with mode `600`:
 # Interactive hidden input
 ~/.agents/skills/netsearch/scripts/netsearch auth x
 ~/.agents/skills/netsearch/scripts/netsearch auth threads
+~/.agents/skills/netsearch/scripts/netsearch auth reddit
 
 # Or import from a Cookie-Editor JSON export
 ~/.agents/skills/netsearch/scripts/netsearch auth x --from-json ~/Downloads/x-cookies.json
 ~/.agents/skills/netsearch/scripts/netsearch auth threads --from-json ~/Downloads/threads-cookies.json
+~/.agents/skills/netsearch/scripts/netsearch auth reddit --from-json ~/Downloads/reddit-cookies.json
 ```
 
 Environment variables (`TWITTER_COOKIES` / `X_COOKIES`, `THREADS_SESSION_COOKIE`, `NETSEARCH_HOME`, `NETSEARCH_CACHE_DIR`, `NETSEARCH_NO_CACHE=1`) are also supported for servers/CI.

@@ -32,10 +32,11 @@ $NS doctor --json
   ```sh
   $NS setup --all        # or --x / --threads individually
   ```
-- If cookies are missing (optional — enables X keyword search, X user search, and Threads keyword search):
+- If cookies are missing (optional — enables X keyword/user search, Threads keyword search, and live global Reddit search):
   ```sh
   $NS auth x             # interactive hidden prompt (or --from-json <cookie_export.json>)
   $NS auth threads       # interactive hidden prompt (or --from-json <cookie_export.json>)
+  $NS auth reddit        # interactive hidden prompt (or --from-json <cookie_export.json>)
   ```
 - **Never abort research** if one platform lacks cookies or deps — degrade cleanly using the remaining commands + `websearch`/`webfetch`.
 - Secrets live in OS-aware config dir (`$NETSEARCH_HOME`, `~/.config/netsearch/`, or `%APPDATA%\netsearch\`), mode `600`, never inside the skill repo.
@@ -69,16 +70,16 @@ $NS threads thread <url_or_id> --limit 30
 $NS threads replies <url_or_id> --limit 30
 ```
 
-### Reddit (Keyless via Arctic Shift)
+### Reddit (Live Cookie + Keyless Arctic Shift Fallback)
 ```sh
-$NS reddit search "<query>" -s <subreddit> --limit 15 --time all|year|month|week|day
-$NS reddit browse <subreddit> --limit 15
+$NS reddit search "<query>" --limit 15 --sort relevance|new|top --time all|year|month|week|day  # -s <subreddit> optional with cookie
+$NS reddit browse <subreddit> --sort hot|new|top|rising|controversial --limit 15
 $NS reddit subreddits <prefix> --limit 15
 $NS reddit subreddit <subreddit>
 $NS reddit rules <subreddit>
 $NS reddit post <id_or_url>
-$NS reddit comments <id_or_url> --limit 100
-$NS reddit more <id1,id2,...>
+$NS reddit comments <id_or_url> --sort best|top|new|controversial --limit 100
+$NS reddit more <id1,id2,...> --post <post_id>
 $NS reddit user <username>
 $NS reddit user-posts <username> --limit 15
 $NS reddit user-comments <username> --limit 15
@@ -114,9 +115,9 @@ Run **3–5 varied queries** across platforms simultaneously (exact terms, synon
   1. Batched `threads search "q1" "q2" "q3"` (uses `THREADS_SESSION_COOKIE` when present).
   2. If empty/unauthenticated → `websearch` (`site:threads.net OR site:threads.com`) → read handles/posts directly with `threads profile`, `threads thread`, and `threads replies`.
 - **Reddit Fallback Ladder:**
-  1. On **large subreddits**, avoid slow Arctic Shift keyword scans first — find exact `post_id` URLs via `websearch` (`site:reddit.com/r/... <query>`), then pull full trees via `reddit comments <url_or_id>`.
-  2. On smaller/niche subs, use `reddit subreddits <prefix>` and `reddit search "<query>" -s <subreddit>`.
-  3. On timeout or brand-new posts not yet archived → **do NOT treat timeout as empty**; fetch the thread URL with `webfetch`.
+  1. If `reddit_live_cookie` is active → use global `$NS reddit search "<query>"` directly, `$NS reddit browse --sort hot|top|new`, and live `$NS reddit comments <url_or_id>` (zero Arctic Shift lag/outages).
+  2. If keyless (no cookie) → avoid slow Arctic Shift scans on large subreddits; find exact `post_id` URLs via `websearch` (`site:reddit.com/r/... <query>`), then pull comments via `reddit comments <url_or_id>`, or use `reddit subreddits` + `reddit search -s <subreddit>`.
+  3. On timeout or archive outage → **do NOT treat timeout as empty**; fetch the thread URL with `webfetch`.
 
 ### Phase B — Recursive Branch Drilling (Rounds 2–3+)
 Never summarize from headlines or top-level posts alone:
